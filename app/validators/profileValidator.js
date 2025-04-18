@@ -1,4 +1,4 @@
-const Joi = require('joi');
+const Joi = require("joi");
 
 const profileSchema = Joi.object({
   user: Joi.string().required(),
@@ -23,12 +23,12 @@ const profileSchema = Joi.object({
   fatherOccupation: Joi.string().required(),
   motherOccupation: Joi.string().required(),
   siblings: Joi.string().required(),
-  profilePhoto: Joi.string().allow(null, ''),
-  videoIntro: Joi.string().allow(null, ''),
+  profilePhoto: Joi.string().allow(null, ""),
+  videoIntro: Joi.string().allow(null, ""),
   lifestyle: Joi.array().items(Joi.string()).required(),
-  otherInterest: Joi.string().allow(null, ''),
-  birthTime: Joi.string().allow(null, ''),
-  rashi: Joi.string().allow(null, ''),
+  otherInterest: Joi.string().allow(null, ""),
+  birthTime: Joi.string().allow(null, ""),
+  rashi: Joi.string().allow(null, ""),
 });
 
 exports.profileValidator = profileSchema;
