@@ -146,11 +146,14 @@ exports.getMe = async (req, res) => {
       });
     }
 
+    const profile = await Profile.findOne({ user: req.user.userId });
+
     res.status(200).json({
       success: true,
       message: "User details fetched successfully",
       error: false,
       user,
+      profile, // include profile here
     });
   } catch (error) {
     console.error(error);

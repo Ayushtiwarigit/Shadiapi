@@ -29,6 +29,7 @@ app.use(bodyParser.urlencoded({ extended: true }));
 require("./app/routes/index")(app);
 require("./app/routes/media")(app); // Ensure this route is included if needed
 
+
 app.get("/", (req, res) => {
   res.send("Hello Backend");
 });

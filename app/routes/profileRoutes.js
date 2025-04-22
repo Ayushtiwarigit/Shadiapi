@@ -6,7 +6,9 @@ const {
   getProfile,
   updateProfileById,
   getAllProfiles,
-  updateExtraProfileInfo
+  getProfileById,
+  getNearMeProfiles,
+  getFilteredProfiles, 
 } = require("../controllers/profileController");
 const {
   imageConversionMiddlewareMultiple,
@@ -26,6 +28,12 @@ router.patch(
   updateProfileById
 );
 router.get("/all", authenticateToken, getAllProfiles);
-router.put("/profile/extra-info",  authenticateToken, updateExtraProfileInfo);
+router.get("/profiles/:id", authenticateToken, getProfileById);
+
+router.get("/near-me", authenticateToken, getNearMeProfiles); 
+
+router.get("/search", authenticateToken, getFilteredProfiles); 
+
+
 
 module.exports = router;
