@@ -10,13 +10,13 @@ dotenv.config();
 connectDB();
 
 // Middleware
-app.use(cors({
-  origin: [
-    "http://192.168.0.210:5173",
-    "http://localhost:5173"
-  ],
-  credentials: true
-}));
+app.use(
+  cors({
+    origin: ["http://192.168.0.210:5173", "http://localhost:5173"],
+    methods: "GET,HEAD,PUT,PATCH,POST,DELETE",
+    credentials: true,
+  })
+);
 
 // Use body-parser middleware to parse JSON and URL-encoded data
 app.use(bodyParser.json());
@@ -28,7 +28,6 @@ app.use(bodyParser.urlencoded({ extended: true }));
 // Register routes
 require("./app/routes/index")(app);
 require("./app/routes/media")(app); // Ensure this route is included if needed
-
 
 app.get("/", (req, res) => {
   res.send("Hello Backend");
