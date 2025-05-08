@@ -1,63 +1,68 @@
-const mongoose = require("mongoose");
+const mongoose = require('mongoose');
 
-const profileSchema = new mongoose.Schema(
-  {
-    user: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true },
-    email: String,
-    phoneNumber: String,
-    profileType: String,
-    gender: String,
-    personalDetails: {
-      firstName: String,
-      lastName: String,
-      dob: String, // Store DOB as a string or Date
-    },
-    religion: String,
-    community: String,
-    livingCountry: String,
-    height: String,
-    education: String,
-    profession: String,
-    income: String,
-    familyIncome: String,
-    familyType: String,
-    fatherOccupation: String,
-    motherOccupation: String,
-    siblings: String,
-    profilePhoto: String,
-    videoIntro: String,
-    lifestyle: [String],
-    otherInterest: String,
-    birthTime: String,
-    rashi: String,
-    bio: String,
-    mangalDosh: String,
-    city: String,
-    state: String,
-
-    // Location field with geospatial data
-    location: {
-      type: {
-        type: String,
-        enum: ["Point"],
-        default: "Point",
+const profileSchema = new mongoose.Schema({
+  user: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true },
+  email: String,
+  phoneNumber: String,
+  profileType: String,
+  gender: String,
+  personalDetails: {
+    firstName: String,
+    lastName: String,
+    dob: String,
+  },
+  religion: String,
+  community: String,
+  livingCountry: String,
+  height: String,
+  education: String,
+  profession: String,
+  income: String,
+  familyIncome: String,
+  familyType: String,
+  fatherOccupation: String,
+  motherOccupation: String,
+  siblings: String,
+  profilePhoto: String,
+  videoIntro: String,
+  lifestyle: [String],
+  otherInterest: String,
+  birthTime: String,
+  rashi: String,
+  bio: String,
+  mangalDosh: String,
+  city: String,
+  state: String,
+  age: {
+    type: Number,
+    min: 21,
+    max: 60,
+  },
+  visitCount: { type: Number, default: 0 },
+  viewedBy: [
+    {
+      userId: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
+      fullName: String,
+      viewedAt: { type: Date, default: Date.now }
+    }
+  ],
+  images: {
+    type: [String],
+    validate: {
+      validator: function (arr) {
+        return arr.length <= 9;
       },
-      coordinates: {
-        type: [Number], // [lng, lat]
-        required: true,
-      },
+      message: 'You can upload a maximum of 9 images.',
     },
+    default: [],
+  },
+  recentlyVisited: [
+    {
+      profileId: { type: mongoose.Schema.Types.ObjectId, ref: "Profile" },
+      visitedAt: { type: Date, default: Date.now },
+    }
+  ],
+});
 
-    // Age field
-    age: {
-      type: Number,
-      required: true,
-      min: 21,   // Minimum age is 21
-      max: 60,   // Maximum age is 60
-    },
-  }
-);
-
-profileSchema.index({ location: "2dsphere" });
-
-module.exports = mongoose.model("Profile", profileSchema);
+const Profile = mongoose.model('Profile', profileSchema);
+module.exports = Profile;

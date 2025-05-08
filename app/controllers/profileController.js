@@ -1,4 +1,7 @@
-const Profile = require("../models/profile");
+const Profile = require("../models/profile"); 
+const jwt = require("jsonwebtoken");
+const {User} = require("../models/user"); 
+
 const { profileValidator } = require("../validators/profileValidator");
 const moment = require("moment");
 const mongoose = require("mongoose");
@@ -73,6 +76,11 @@ exports.updateProfileById = async (req, res) => {
     const userId = req.user.userId;
     const isAdmin = req.user.role === "admin";
 
+    // Check if profileId is valid
+    if (!profileId || !mongoose.isValidObjectId(profileId)) {
+      return res.status(400).json({ message: "Invalid profile ID" });
+    }
+
     const existingProfile = await Profile.findById(profileId);
     if (!existingProfile) {
       return res.status(404).json({ message: "Profile not found" });
@@ -84,32 +92,39 @@ exports.updateProfileById = async (req, res) => {
 
     const updateFields = {};
 
+    // Process text fields
     for (const key in req.body) {
       if (key === "personalDetails") {
-        const personal =
-          typeof req.body[key] === "string"
-            ? JSON.parse(req.body[key])
-            : req.body[key];
-
+        const personal = typeof req.body[key] === "string" ? JSON.parse(req.body[key]) : req.body[key];
         for (const field in personal) {
           updateFields[`personalDetails.${field}`] = personal[field];
         }
       } else if (key === "lifestyle") {
-        const lifestyleArray =
-          typeof req.body[key] === "string"
-            ? JSON.parse(req.body[key])
-            : req.body[key];
-
+        const lifestyleArray = typeof req.body[key] === "string" ? JSON.parse(req.body[key]) : req.body[key];
         updateFields["lifestyle"] = lifestyleArray;
       } else {
-        // Handles bio, mangalDosh, city, state and all other flat fields
         updateFields[key] = req.body[key];
       }
     }
 
-    // Handle profile photo upload if present
+    // Handle single profile photo
     if (req.convertedFiles && req.convertedFiles["profilePhoto"]) {
       updateFields.profilePhoto = req.convertedFiles["profilePhoto"][0];
+    }
+
+    // Handle multiple gallery images
+    if (req.convertedFiles && req.convertedFiles["images"]) {
+      const newImages = req.convertedFiles["images"];
+      const currentImages = existingProfile.images || [];
+
+      const totalImages = currentImages.length + newImages.length;
+      if (totalImages > 9) {
+        return res.status(400).json({
+          message: `You can upload a maximum of 9 images. Currently you have ${currentImages.length} and are trying to add ${newImages.length}.`,
+        });
+      }
+
+      updateFields.images = [...currentImages, ...newImages];
     }
 
     const updatedProfile = await Profile.findByIdAndUpdate(
@@ -239,7 +254,6 @@ exports.getNearMeProfiles = async (req, res) => {
       return res.status(401).json({ message: "Unauthorized" });
     }
 
-    // Fetch the logged-in user's profile
     const myProfile = await Profile.findOne({ user: loggedInUserId });
 
     if (!myProfile) {
@@ -249,11 +263,19 @@ exports.getNearMeProfiles = async (req, res) => {
     const { city, state, location } = myProfile;
 
     if (!location || !location.coordinates) {
-      return res.status(400).json({ message: "User location not available" });
+      const randomProfile = await Profile.findOne({
+        user: { $ne: loggedInUserId },
+      }).populate("user", "email");
+
+      if (!randomProfile) {
+        return res.status(404).json({ message: "No other profiles found" });
+      }
+
+      return res.status(200).json([randomProfile]);
     }
 
     const [longitude, latitude] = location.coordinates;
-    const maxDistance = 1000000; // 1000 km in meters
+    const maxDistance = 1000000; 
 
     if (isNaN(latitude) || isNaN(longitude)) {
       return res.status(400).json({ message: "Invalid coordinates" });
@@ -276,13 +298,21 @@ exports.getNearMeProfiles = async (req, res) => {
       .populate("user", "email")
       .sort({ createdAt: -1 });
 
+    if (profiles.length === 0) {
+      const fallbackProfiles = await Profile.find({
+        user: { $ne: loggedInUserId },
+      }).limit(5);
+      return res.status(200).json(fallbackProfiles);
+    }
+
     res.status(200).json(profiles);
   } catch (err) {
     console.error("Error fetching nearby profiles:", err);
-    res.status(500).json({ message: "Failed to fetch nearby profiles", error: err.message });
+    res
+      .status(500)
+      .json({ message: "Failed to fetch nearby profiles", error: err.message });
   }
 };
-
 
 exports.getProfileById = async (req, res) => {
   try {
@@ -307,7 +337,9 @@ exports.getProfileById = async (req, res) => {
     res.status(200).json(profile);
   } catch (err) {
     console.error("Error fetching profile by ID:", err);
-    res.status(500).json({ message: "Failed to fetch profile", error: err.message });
+    res
+      .status(500)
+      .json({ message: "Failed to fetch profile", error: err.message });
   }
 };
 
@@ -376,63 +408,223 @@ exports.getFilteredProfiles = async (req, res) => {
   }
 };
 
+exports.viewProfile = async (req, res) => {
+  try {
+    const viewerId = req.user.userId;
+    const { profileId } = req.params;
+
+    const viewedProfile = await Profile.findById(profileId).populate('user');
+  
+
+    if (!viewedProfile) {
+      return res.status(404).json({ message: "Profile not found" });
+    }
+
+    // Increment visit count and track views
+    viewedProfile.visitCount = (viewedProfile.visitCount || 0) + 1;
+    viewedProfile.viewedBy.push({ userId: viewerId, viewedAt: new Date() });
+    await viewedProfile.save();
+
+    // Add this profile to viewer's recentlyVisited list
+    const viewerProfile = await Profile.findOne({ user: viewerId });
+
+    // Remove if already visited (optional: prevent duplicates)
+    viewerProfile.recentlyVisited = viewerProfile.recentlyVisited.filter(
+      (visit) => visit.profileId.toString() !== profileId
+    );
+
+    // Add to front (most recent first)
+    viewerProfile.recentlyVisited.unshift({
+      profileId,
+      visitedAt: new Date(),
+    });
+
+    // Optional: limit recentlyVisited to last N entries (e.g., 20)
+    viewerProfile.recentlyVisited = viewerProfile.recentlyVisited.slice(0, 20);
+
+    await viewerProfile.save();
+
+    res.status(200).json({ message: "Profile viewed", profile: viewedProfile });
+  } catch (err) {
+    console.error("Error viewing profile:", err);
+    res.status(500).json({ message: "Error viewing profile", error: err.message });
+  }
+};
 
 
+exports.getRecentlyVisited = async (req, res) => {
+  try {
+    const userId = req.user.userId;
+    const userProfile = await Profile.findOne({ user: userId }).populate({
+      path: "recentlyVisited.profileId",
+      populate: { path: "user", select: "email" }
+    });
+
+    if (!userProfile) {
+      return res.status(404).json({ message: "Profile not found" });
+    }
+
+    res.status(200).json(userProfile.recentlyVisited);
+  } catch (err) {
+    console.error("Error fetching recently visited profiles:", err);
+    res.status(500).json({ message: "Error fetching data", error: err.message });
+  }
+};
 
 
+// Function to generate horoscope details based on rashi and birth time
+const generateHoroscopeDetails = (rashi) => {
+  const horoscopeDetails = {
+    rashi,
+    qualities: [],
+    favorable: [],
+    unfavorable: [],
+    luckyNumbers: [],
+    luckyColors: [],
+    prediction: ''
+  };
 
+  switch(rashi) {
+    case 'Aries':
+      horoscopeDetails.qualities = ['Energetic', 'Confident', 'Impulsive'];
+      horoscopeDetails.favorable = ['Leo', 'Sagittarius', 'Libra'];
+      horoscopeDetails.unfavorable = ['Capricorn', 'Cancer', 'Taurus'];
+      horoscopeDetails.luckyNumbers = [1, 9, 18];
+      horoscopeDetails.luckyColors = ['Red', 'Orange'];
+      horoscopeDetails.prediction = 'Your natural leadership qualities will help you succeed in new ventures.';
+      break;
+    case 'Taurus':
+      horoscopeDetails.qualities = ['Reliable', 'Patient', 'Possessive'];
+      horoscopeDetails.favorable = ['Virgo', 'Capricorn', 'Cancer'];
+      horoscopeDetails.unfavorable = ['Aries', 'Leo', 'Aquarius'];
+      horoscopeDetails.luckyNumbers = [2, 6, 15];
+      horoscopeDetails.luckyColors = ['Green', 'Pink'];
+      horoscopeDetails.prediction = 'Your determination and practical approach will lead to financial stability.';
+      break;
+    case 'Gemini':
+      horoscopeDetails.qualities = ['Adaptable', 'Curious', 'Inconsistent'];
+      horoscopeDetails.favorable = ['Libra', 'Aquarius', 'Leo'];
+      horoscopeDetails.unfavorable = ['Pisces', 'Virgo', 'Scorpio'];
+      horoscopeDetails.luckyNumbers = [3, 12, 21];
+      horoscopeDetails.luckyColors = ['Yellow', 'Light Blue'];
+      horoscopeDetails.prediction = 'Your communication skills will open new opportunities in your career.';
+      break;
+    case 'Cancer':
+      horoscopeDetails.qualities = ['Nurturing', 'Intuitive', 'Moody'];
+      horoscopeDetails.favorable = ['Scorpio', 'Pisces', 'Taurus'];
+      horoscopeDetails.unfavorable = ['Aries', 'Libra', 'Gemini'];
+      horoscopeDetails.luckyNumbers = [4, 13, 22];
+      horoscopeDetails.luckyColors = ['White', 'Silver'];
+      horoscopeDetails.prediction = 'Your emotional intelligence will strengthen your relationships this year.';
+      break;
+    case 'Leo':
+      horoscopeDetails.qualities = ['Generous', 'Proud', 'Dramatic'];
+      horoscopeDetails.favorable = ['Aries', 'Sagittarius', 'Gemini'];
+      horoscopeDetails.unfavorable = ['Taurus', 'Scorpio', 'Aquarius'];
+      horoscopeDetails.luckyNumbers = [5, 14, 23];
+      horoscopeDetails.luckyColors = ['Gold', 'Orange'];
+      horoscopeDetails.prediction = 'Your charisma will attract beneficial partnerships and recognition.';
+      break;
+    case 'Virgo':
+      horoscopeDetails.qualities = ['Analytical', 'Practical', 'Critical'];
+      horoscopeDetails.favorable = ['Taurus', 'Capricorn', 'Cancer'];
+      horoscopeDetails.unfavorable = ['Gemini', 'Sagittarius', 'Pisces'];
+      horoscopeDetails.luckyNumbers = [6, 15, 24];
+      horoscopeDetails.luckyColors = ['Green', 'Brown'];
+      horoscopeDetails.prediction = 'Your attention to detail will bring success in professional endeavors.';
+      break;
+    case 'Libra':
+      horoscopeDetails.qualities = ['Diplomatic', 'Harmonious', 'Indecisive'];
+      horoscopeDetails.favorable = ['Gemini', 'Aquarius', 'Leo'];
+      horoscopeDetails.unfavorable = ['Cancer', 'Capricorn', 'Aries'];
+      horoscopeDetails.luckyNumbers = [7, 16, 25];
+      horoscopeDetails.luckyColors = ['Pink', 'Blue'];
+      horoscopeDetails.prediction = 'Your desire for balance will create harmony in your personal life.';
+      break;
+    case 'Scorpio':
+      horoscopeDetails.qualities = ['Passionate', 'Resourceful', 'Secretive'];
+      horoscopeDetails.favorable = ['Cancer', 'Pisces', 'Virgo'];
+      horoscopeDetails.unfavorable = ['Leo', 'Aquarius', 'Gemini'];
+      horoscopeDetails.luckyNumbers = [8, 17, 26];
+      horoscopeDetails.luckyColors = ['Dark Red', 'Black'];
+      horoscopeDetails.prediction = 'Your determination will help you overcome obstacles and transform your life.';
+      break;
+    case 'Sagittarius':
+      horoscopeDetails.qualities = ['Optimistic', 'Adventurous', 'Careless'];
+      horoscopeDetails.favorable = ['Aries', 'Leo', 'Libra'];
+      horoscopeDetails.unfavorable = ['Virgo', 'Pisces', 'Taurus'];
+      horoscopeDetails.luckyNumbers = [9, 18, 27];
+      horoscopeDetails.luckyColors = ['Purple', 'Dark Blue'];
+      horoscopeDetails.prediction = 'Your positive outlook will attract exciting opportunities for growth.';
+      break;
+    case 'Capricorn':
+      horoscopeDetails.qualities = ['Disciplined', 'Responsible', 'Pessimistic'];
+      horoscopeDetails.favorable = ['Taurus', 'Virgo', 'Scorpio'];
+      horoscopeDetails.unfavorable = ['Aries', 'Libra', 'Cancer'];
+      horoscopeDetails.luckyNumbers = [10, 19, 28];
+      horoscopeDetails.luckyColors = ['Brown', 'Gray'];
+      horoscopeDetails.prediction = 'Your ambition and persistence will lead to career advancement.';
+      break;
+    case 'Aquarius':
+      horoscopeDetails.qualities = ['Independent', 'Humanitarian', 'Aloof'];
+      horoscopeDetails.favorable = ['Gemini', 'Libra', 'Sagittarius'];
+      horoscopeDetails.unfavorable = ['Taurus', 'Scorpio', 'Leo'];
+      horoscopeDetails.luckyNumbers = [11, 20, 29];
+      horoscopeDetails.luckyColors = ['Blue', 'Turquoise'];
+      horoscopeDetails.prediction = 'Your innovative ideas will make a positive impact in your community.';
+      break;
+    case 'Pisces':
+      horoscopeDetails.qualities = ['Compassionate', 'Intuitive', 'Escapist'];
+      horoscopeDetails.favorable = ['Cancer', 'Scorpio', 'Capricorn'];
+      horoscopeDetails.unfavorable = ['Gemini', 'Sagittarius', 'Virgo'];
+      horoscopeDetails.luckyNumbers = [12, 21, 30];
+      horoscopeDetails.luckyColors = ['Sea Green', 'Lavender'];
+      horoscopeDetails.prediction = 'Your creativity and empathy will strengthen your relationships.';
+      break;
+    default:
+      horoscopeDetails.prediction = 'Your path is yours to determine.';
+  }
 
+  return horoscopeDetails;
+};
 
+// Endpoint to get horoscope details for a user
+exports.getUserHoroscope = async (req, res) => {
+  try {
+    const loggedInUserId = req.user?.userId;
 
+    if (!loggedInUserId) {
+      return res.status(401).json({ message: "Unauthorized" });
+    }
 
+    // Use profileId from params, or fallback to current user's profile
+    const profileId = req.params.profileId;
 
+    let profile;
+    if (profileId) {
+      profile = await Profile.findById(profileId);
+    } else {
+      profile = await Profile.findOne({ user: loggedInUserId });
+    }
 
+    if (!profile) {
+      return res.status(404).json({ message: "Profile not found" });
+    }
 
+    const rashi = profile.rashi || calculateRashi(profile.personalDetails?.dob);
+    if (!rashi) {
+      return res.status(400).json({ message: "Insufficient birth details" });
+    }
 
+    const horoscope = generateHoroscopeDetails(rashi);
 
+    res.status(200).json({
+      profileId: profile._id,
+      rashi,
+      horoscope,
+    });
+  } catch (err) {
+    res.status(500).json({ message: "Failed to generate horoscope", error: err.message });
+  }
+};
 
-
-
-
-// exports.updateExtraProfileInfo = async (req, res) => {
-//   try {
-//     const userId = req.user?.userId;
-
-//     if (!userId) {
-//       return res.status(401).json({ message: "Unauthorized" });
-//     }
-
-//     const profile = await Profile.findOne({ user: userId });
-
-//     if (!profile) {
-//       return res.status(404).json({ message: "Profile not found" });
-//     }
-
-//     const {
-//       mangalDosh,
-//       city,
-//       state,
-//       bio,
-//       birthPlace,
-//       diet,
-//       bloodGroup,
-//     } = req.body;
-
-//     if (mangalDosh !== undefined) profile.mangalDosh = mangalDosh;
-//     if (city !== undefined) profile.city = city;
-//     if (state !== undefined) profile.state = state;
-//     if (bio !== undefined) profile.bio = bio;
-//     if (birthPlace !== undefined) profile.birthPlace = birthPlace;
-//     if (diet !== undefined) profile.diet = diet;
-//     if (bloodGroup !== undefined) profile.bloodGroup = bloodGroup;
-
-//     await profile.save();
-
-//     res.status(200).json({ message: "Extra profile info updated", profile });
-//   } catch (err) {
-//     console.error("Error updating extra profile info:", err);
-//     res
-//       .status(500)
-//       .json({ message: "Failed to update extra info", error: err.message });
-//   }
-// };

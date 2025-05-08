@@ -8,7 +8,7 @@ module.exports = (app) => {
   app.use("/api/profile",profileRoutes);
   app.use("/api/chat",chatRoutes);
   app.use("/api/notifications", notificationRoutes);
-app.use("/api/interests", interestRoutes);
+  app.use("/api/interests", interestRoutes);
 
 };
 

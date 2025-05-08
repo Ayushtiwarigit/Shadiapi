@@ -8,7 +8,10 @@ const {
   getAllProfiles,
   getProfileById,
   getNearMeProfiles,
-  getFilteredProfiles, 
+  getFilteredProfiles,
+  getRecentlyVisited,
+  viewProfile,
+  getUserHoroscope
 } = require("../controllers/profileController");
 const {
   imageConversionMiddlewareMultiple,
@@ -27,13 +30,19 @@ router.patch(
   imageConversionMiddlewareMultiple,
   updateProfileById
 );
+router.get("/profiles/nearby", authenticateToken);
+
 router.get("/all", authenticateToken, getAllProfiles);
+
 router.get("/profiles/:id", authenticateToken, getProfileById);
 
-router.get("/near-me", authenticateToken, getNearMeProfiles); 
+router.get("/near-me", authenticateToken, getNearMeProfiles);
 
-router.get("/search", authenticateToken, getFilteredProfiles); 
+router.get("/search", authenticateToken, getFilteredProfiles);
 
+router.get('/view/:profileId', authenticateToken, viewProfile);
 
+router.get('/recently-visited', authenticateToken, getRecentlyVisited);
+router.get("/:profileId/horoscope", authenticateToken,getUserHoroscope);
 
 module.exports = router;
