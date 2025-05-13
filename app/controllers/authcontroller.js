@@ -66,7 +66,7 @@ exports.login = async (req, res) => {
   const { email, password } = req.body;
 
   if (!email || !password) {
-    return res.status(400).json({
+    return res.status(400).json({ 
       success: false,
       message: "Email and password are required",
       error: true,
@@ -83,8 +83,8 @@ exports.login = async (req, res) => {
       });
     }
 
-    console.log("Stored hashed password:", user.password);
-    console.log("Received password:", password);
+    // console.log("Stored hashed password:", user.password);
+    // console.log("Received password:", password);
 
     const isMatch = await bcrypt.compare(password, user.password);
     console.log("Password match result:", isMatch);
