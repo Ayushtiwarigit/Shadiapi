@@ -62,6 +62,21 @@ const profileSchema = new mongoose.Schema({
       visitedAt: { type: Date, default: Date.now },
     }
   ],
+
+  // ✅ New Aadhaar field
+  aadhaarNumber: {
+    type: String,
+    unique: true,
+    sparse: true, // allows multiple nulls
+  },
+
+  // ✅ Verification object
+  verification: {
+    isVerified: { type: Boolean, default: false },
+    verificationPending: { type: Boolean, default: false },
+    verifiedAt: { type: Date },
+    verifiedBy: { type: String }, // e.g., "admin", "aadhaar-auto"
+  }
 });
 
 const Profile = mongoose.model('Profile', profileSchema);

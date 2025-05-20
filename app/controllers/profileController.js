@@ -76,7 +76,6 @@ exports.updateProfileById = async (req, res) => {
     const userId = req.user.userId;
     const isAdmin = req.user.role === "admin";
 
-    // Check if profileId is valid
     if (!profileId || !mongoose.isValidObjectId(profileId)) {
       return res.status(400).json({ message: "Invalid profile ID" });
     }
@@ -92,7 +91,6 @@ exports.updateProfileById = async (req, res) => {
 
     const updateFields = {};
 
-    // Process text fields
     for (const key in req.body) {
       if (key === "personalDetails") {
         const personal = typeof req.body[key] === "string" ? JSON.parse(req.body[key]) : req.body[key];
@@ -107,12 +105,10 @@ exports.updateProfileById = async (req, res) => {
       }
     }
 
-    // Handle single profile photo
     if (req.convertedFiles && req.convertedFiles["profilePhoto"]) {
       updateFields.profilePhoto = req.convertedFiles["profilePhoto"][0];
     }
 
-    // Handle multiple gallery images
     if (req.convertedFiles && req.convertedFiles["images"]) {
       const newImages = req.convertedFiles["images"];
       const currentImages = existingProfile.images || [];
@@ -172,7 +168,6 @@ exports.getAllProfiles = async (req, res) => {
       user: { $ne: loggedInUserId },
     };
 
-    // Apply additional filters based on query parameters
     if (req.query.education) {
       filters.education = req.query.education;
     }
@@ -205,7 +200,6 @@ exports.getAllProfiles = async (req, res) => {
       filters.income = { $lte: req.query.maxIncome };
     }
 
-    // Check for state and city filters in the request query
     if (req.query.state) {
       filters.state = req.query.state;
     }
@@ -232,7 +226,6 @@ exports.getAllProfiles = async (req, res) => {
       filters["personalDetails.dob"] = dobFilter;
     }
 
-    // Fetch profiles that match the filters
     const profiles = await Profile.find(filters)
       .populate("user", "email")
       .sort({ createdAt: -1 });
@@ -318,12 +311,10 @@ exports.getProfileById = async (req, res) => {
   try {
     const profileId = req.params.id;
 
-    // Check if ID is present
     if (!profileId) {
       return res.status(400).json({ message: "Profile ID is required" });
     }
 
-    // Check if ID is valid MongoDB ObjectId
     if (!mongoose.Types.ObjectId.isValid(profileId)) {
       return res.status(400).json({ message: "Invalid profile ID" });
     }
@@ -360,30 +351,25 @@ exports.getFilteredProfiles = async (req, res) => {
       });
     }
 
-    // Define the opposite gender based on the logged-in user's gender
     const oppositeGender =
       currentUserProfile.gender === "male" ? "female" : "male";
 
-    // Initialize the filters object
     const filters = {
       gender: oppositeGender,
       user: { $ne: loggedInUserId },
     };
 
-    // Search by name (first name)
     if (req.query.name) {
       filters["personalDetails.firstName"] = {
         $regex: req.query.name,
-        $options: "i", // Case-insensitive
+        $options: "i", 
       };
     }
 
-    // Search by profile ID
     if (req.query.id) {
       filters["_id"] = req.query.id;
     }
 
-    // Fetch matching profiles
     const profiles = await Profile.find(filters)
       .populate("user", "email")
       .sort({ createdAt: -1 });
@@ -420,26 +406,21 @@ exports.viewProfile = async (req, res) => {
       return res.status(404).json({ message: "Profile not found" });
     }
 
-    // Increment visit count and track views
     viewedProfile.visitCount = (viewedProfile.visitCount || 0) + 1;
     viewedProfile.viewedBy.push({ userId: viewerId, viewedAt: new Date() });
     await viewedProfile.save();
 
-    // Add this profile to viewer's recentlyVisited list
     const viewerProfile = await Profile.findOne({ user: viewerId });
 
-    // Remove if already visited (optional: prevent duplicates)
     viewerProfile.recentlyVisited = viewerProfile.recentlyVisited.filter(
       (visit) => visit.profileId.toString() !== profileId
     );
 
-    // Add to front (most recent first)
     viewerProfile.recentlyVisited.unshift({
       profileId,
       visitedAt: new Date(),
     });
 
-    // Optional: limit recentlyVisited to last N entries (e.g., 20)
     viewerProfile.recentlyVisited = viewerProfile.recentlyVisited.slice(0, 20);
 
     await viewerProfile.save();
@@ -472,7 +453,6 @@ exports.getRecentlyVisited = async (req, res) => {
 };
 
 
-// Function to generate horoscope details based on rashi and birth time
 const generateHoroscopeDetails = (rashi) => {
   const horoscopeDetails = {
     rashi,
@@ -588,7 +568,6 @@ const generateHoroscopeDetails = (rashi) => {
   return horoscopeDetails;
 };
 
-// Endpoint to get horoscope details for a user
 exports.getUserHoroscope = async (req, res) => {
   try {
     const loggedInUserId = req.user?.userId;
@@ -597,7 +576,6 @@ exports.getUserHoroscope = async (req, res) => {
       return res.status(401).json({ message: "Unauthorized" });
     }
 
-    // Use profileId from params, or fallback to current user's profile
     const profileId = req.params.profileId;
 
     let profile;
@@ -625,6 +603,103 @@ exports.getUserHoroscope = async (req, res) => {
     });
   } catch (err) {
     res.status(500).json({ message: "Failed to generate horoscope", error: err.message });
+  }
+};
+
+
+
+exports.submitAadhaarVerification = async (req, res) => {
+  try {
+    const userId = req.user?.userId;
+    const { aadhaarNumber } = req.body;
+
+    if (!userId || !aadhaarNumber) {
+      return res.status(400).json({
+        success: false,
+        message: "User ID and Aadhaar number are required",
+        error: "ValidationError"
+      });
+    }
+
+    const profile = await Profile.findOne({ user: userId });
+    if (!profile) {
+      return res.status(404).json({
+        success: false,
+        message: "Profile not found",
+        error: "NotFoundError"
+      });
+    }
+
+    // If Aadhaar is already verified, block any changes
+    if (profile.verification?.isVerified) {
+      return res.status(409).json({
+        success: false,
+        message: "Aadhaar is already verified and cannot be changed",
+        error: "AlreadyVerifiedError"
+      });
+    }
+
+    // If Aadhaar is different than already submitted, check for duplicates
+    if (profile.aadhaarNumber !== aadhaarNumber) {
+      const aadhaarUsed = await Profile.findOne({
+        aadhaarNumber,
+        user: { $ne: userId }
+      });
+
+      if (aadhaarUsed) {
+        return res.status(409).json({
+          success: false,
+          message: "This Aadhaar number is already linked to another profile",
+          error: "ConflictError"
+        });
+      }
+
+      // New aadhaar submitted: update it
+      profile.aadhaarNumber = aadhaarNumber;
+      profile.verification = {
+        verificationPending: true,
+        isVerified: false,
+        verifiedAt: null,
+        verifiedBy: null
+      };
+      await profile.save();
+
+      // Trigger background verification
+      setTimeout(async () => {
+        const currentProfile = await Profile.findOne({ user: userId });
+
+        if (
+          currentProfile &&
+          currentProfile.aadhaarNumber === aadhaarNumber &&
+          currentProfile.verification.verificationPending
+        ) {
+          currentProfile.verification.isVerified = true;
+          currentProfile.verification.verificationPending = false;
+          currentProfile.verification.verifiedAt = new Date();
+          currentProfile.verification.verifiedBy = "aadhaar-auto";
+          await currentProfile.save();
+        }
+      }, 2 * 60 * 1000); // 2 minutes
+    }
+
+    // Aadhaar already set, still pending, or just re-submitted same value
+    return res.status(200).json({
+      success: true,
+      message: "Aadhaar submitted successfully. Verification will complete in 2 minutes.",
+      data: {
+        aadhaarNumber: profile.aadhaarNumber,
+        verificationPending: profile.verification.verificationPending,
+        isVerified: profile.verification.isVerified
+      }
+    });
+
+  } catch (error) {
+    console.error("Aadhaar verification error:", error);
+    res.status(500).json({
+      success: false,
+      message: "Server error during Aadhaar submission",
+      error: error.message
+    });
   }
 };
 

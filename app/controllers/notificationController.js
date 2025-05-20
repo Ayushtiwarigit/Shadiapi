@@ -38,7 +38,6 @@ exports.markAsRead = async (req, res) => {
       return res.status(400).json({ message: "Notification ID is required" });
     }
 
-    // Check if the notificationId is a valid ObjectId
     if (!mongoose.Types.ObjectId.isValid(notificationId)) {
       return res.status(400).json({ message: "Invalid notification ID format" });
     }

@@ -1,17 +1,16 @@
 const mongoose = require("mongoose");
 const Chat = require("../models/chat");
+const axios = require("axios");
 
 exports.getChatWithUser = async (req, res) => {
   try {
     const loggedInUserId = req.user.userId;
     const otherUserId = req.params.userId;
 
-    // Validate user IDs
     if (!mongoose.Types.ObjectId.isValid(loggedInUserId) || !mongoose.Types.ObjectId.isValid(otherUserId)) {
       return res.status(400).json({ message: "Invalid user IDs" });
     }
 
-    // Ensure a user cannot chat with themselves
     if (loggedInUserId === otherUserId) {
       return res.status(400).json({ message: "You cannot chat with yourself." });
     }
@@ -26,7 +25,6 @@ exports.getChatWithUser = async (req, res) => {
       .populate("sender", "email")
       .populate("receiver", "email");
 
-    // Filter out invalid messages
     const validMessages = messages.filter(msg => msg.sender && msg.receiver);
 
     const formattedMessages = validMessages.map(msg => ({
@@ -67,7 +65,6 @@ exports.sendMessage = async (req, res) => {
       return res.status(400).json({ message: "receiverId and message are required" });
     }
 
-    // Ensure sender and receiver are different
     if (senderId === receiverId) {
       return res.status(400).json({ message: "You cannot send a message to yourself" });
     }
@@ -109,5 +106,61 @@ exports.sendMessage = async (req, res) => {
   } catch (err) {
     console.error("Error sending message:", err);
     res.status(500).json({ message: "Failed to send message", error: err.message });
+  }
+};
+
+
+const askOpenAI = async (prompt) => {
+  const response = await axios.post(
+    "https://api.openai.com/v1/chat/completions",
+    {
+      model: "gpt-4o-mini",
+      messages: [{ role: "user", content: prompt }],
+    },
+    {
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${process.env.OPENAI_API_KEY}`,
+      },
+    }
+  );
+
+  return response.data.choices[0].message.content;
+};
+exports.chatWithAI = async (req, res) => {
+  const { message, type } = req.body;
+
+  if (!message || !type) {
+    return res.status(400).json({ error: "Message and type are required." });
+  }
+
+  let prompt = "";
+
+  if (type === "astrology") {
+    prompt = `You are an expert astrologer. Answer this astrology-related query: ${message}`;
+  } else if (type === "profile") {
+    prompt = `You are a profile assistant for a matrimonial platform. Help the user with this: ${message}`;
+  } else {
+    return res.status(400).json({ error: "Invalid chat type." });
+  }
+
+  try {
+    const reply = await askOpenAI(prompt);
+
+    // ✅ Send both user's message (prompt) and AI reply
+    res.json({
+      prompt: message,
+      reply,
+    });
+  } catch (err) {
+    console.error("OpenAI Error:", err.response?.data || err.message);
+
+    if (err.response?.data?.code === "insufficient_quota") {
+      return res.status(402).json({
+        error: "OpenAI API quota exceeded. Please try again later or contact support.",
+      });
+    }
+
+    res.status(500).json({ error: "Failed to get response from AI." });
   }
 };

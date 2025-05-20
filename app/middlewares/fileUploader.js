@@ -4,7 +4,6 @@ const sharp = require('sharp');
 const path = require('path');
 const fs = require('fs');
 
-// Set base path for uploads
 const BASE_PATH = path.join(__dirname, '../uploads');
 if (!fs.existsSync(BASE_PATH)) {
   fs.mkdirSync(BASE_PATH, { recursive: true });
@@ -22,17 +21,17 @@ const imageConversionMiddlewareMultiple = function (req, res, next) {
   });
 
   const fileFilter = function (req, file, cb) {
-    cb(null, true); // Accept all files for now
+    cb(null, true); 
   };
 
   const upload = multer({
     storage: storage,
-    limits: { fileSize: 1024 * 1024 * 5 }, // 5MB limit
+    limits: { fileSize: 1024 * 1024 * 5 }, 
     fileFilter: fileFilter,
   }).fields([
     { name: 'profilePhoto', maxCount: 10 },
     { name: 'images', maxCount: 10 }
-  ]); // maxCount set to 10 for multiple images
+  ]); 
 
   upload(req, res, function (err) {
     if (err instanceof multer.MulterError) {
@@ -59,12 +58,10 @@ const imageConversionMiddlewareMultiple = function (req, res, next) {
           const webpFilePath = path.join(BASE_PATH, webpFileName);
 
           try {
-            // Convert image to webp
             await sharp(uploadedFilePath)
               .webp({ quality: 80 })
               .toFile(webpFilePath);
 
-            // Delete original file after conversion
             fs.unlinkSync(uploadedFilePath);
 
             const convertedFileUrl = `http://192.168.0.210:3000/media/${webpFileName}`;

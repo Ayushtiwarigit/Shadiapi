@@ -83,8 +83,6 @@ exports.login = async (req, res) => {
       });
     }
 
-    // console.log("Stored hashed password:", user.password);
-    // console.log("Received password:", password);
 
     const isMatch = await bcrypt.compare(password, user.password);
     console.log("Password match result:", isMatch);
@@ -153,7 +151,7 @@ exports.getMe = async (req, res) => {
       message: "User details fetched successfully",
       error: false,
       user,
-      profile, // include profile here
+      profile, 
     });
   } catch (error) {
     console.error(error);
